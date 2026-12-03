@@ -355,6 +355,18 @@ Then propose one list, project by project: **close** (`State: done`, move to
 alone does not, because review and follow-ups remain. After Joi confirms, make the
 changes and save, with the moved files' old and new paths.
 
+## The consolidation sweep
+
+Joi asks for it now and then ("consolidate from recent sessions", "time for a consolidation sweep"). It catches up the tracker on work that happened without a handoff. It is not the tidy-up run: it reads what happened, it does not close projects.
+
+1. **Where the last sweep stopped.** `git log` is off limits, so find the last sweep in the tracker: the newest log line or `inbox.md` heading that says "consolidation sweep". Start there. Without one, ask Joi for the start date.
+2. **The sessions.** `projects next` lists the sessions that ended without a handoff. Take those since the start date. Skip this session.
+3. **Read each one, lightly.** For each session read Joi's prompts and the last two assistant messages (not `tail`, which is mostly tool noise). Leave out task notifications, Stop hook feedback, `/commit` context blocks and compaction summaries. Read more of a transcript only where the end leaves the state unclear.
+4. **Joi's sent mail since the start date**, in both accounts (`list_threads` with label SENT and `acting_email`). The CrankWheel inbox belongs to `mailtriage`, so on that account look only at threads that touch a session or a project in this sweep. Sent mail often shows a step the sessions do not: a customer told, a fix confirmed live, a decision.
+5. **Check what landed.** For each commit the sessions name: on main? In the release branches (BRelProd, CRelProd and their tags)? Compare with each project's Brief. A brief that says "not on main yet" is often stale.
+6. **Propose, then apply.** One message: the number of sessions; the ones that need nothing (committed and done, or Joi declined a handoff), listed briefly; then the changes, project by project, with the evidence; then questions. Apply only after Joi answers, with the normal handoff rules: one log line per project ("consolidation sweep from session X (not live work)"), Touched renewed, Work line SHAs updated.
+7. **Save once** with every changed file and `--resolves` for every session read. Pending records older than the start date: propose to resolve them unread, or read them, as Joi chooses.
+
 ## Pending handoffs (from the SessionEnd hook)
 
 A session in a theme repo that changed files and ended without a handoff is listed by
