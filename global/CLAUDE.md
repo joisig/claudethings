@@ -4,7 +4,7 @@
 ## Running tests
 
 - In general, do not run the full test suite. Run only the narrow tests that relate to your work.
-- Run the full suite in these cases:
+- Run the full suite in these cases, using mix test.parallel in bboo. In rarer cases, you can include --world tests, do so via mix precommit and in general only infrequently, at user request or at the end of your work:
   - The `wtconsolidate` skill. It always runs all tests.
   - A large merge where you resolved mechanical or semantic merge conflicts.
   - Any agent that prepares code for a release, for example one that writes a test plan and runs automated tests against it (unit tests and browser-based QA).

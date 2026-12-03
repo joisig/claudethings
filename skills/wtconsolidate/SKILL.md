@@ -18,7 +18,7 @@ replace elsewhere.
 | Trunk | `~/q/bboo/main`, branch `main` |
 | Worktrees | `secondary`, `tertiary`, `quaternary`, `quinary`, `senary`, `septary`, each in `~/q/bboo/<name>` with a home branch of the same name |
 | Never touched | `BRelDemo`, `BRelProd` (release worktrees), scratch worktrees |
-| Tests | `MIX_TEST_PARTITION=_main mix test` after a merge, `MIX_TEST_PARTITION=_main mix precommit` at the end |
+| Tests | `MIX_TEST_PARTITION=_main mix test.parallel` for the baseline and after each merge: the default suite in parallel partitions (databases `bboo_test_main_p<i>`), without the world tests. `MIX_TEST_PARTITION=_main mix precommit` at the end: it runs `mix test.parallel --world`, the only run that includes the world tests (`@moduletag :world`). `mix test.parallel --failed` reruns the last failures |
 | Test database | Always the trunk's private one (`MIX_TEST_PARTITION=_main` → `bboo_test_main`). The shared `bboo_test` carries columns from other worktrees' unmerged migrations, and that makes schema-checking tests fail for reasons outside the consolidation |
 | Commits on the trunk | `main` is a protected branch: every commit you make on it (a collision fix, a `mix precommit` change) needs the user's OK. Show the diff and the commit message first |
 | Fetch | `git fetch` over SSH can fail in Claude's shell (no key). Then ask the user to run `! git -C ~/q/bboo/main fetch origin` |
@@ -158,7 +158,7 @@ line for a theme and `what`, across all the folders, is the current state.
 4. The trunk must be clean and on its branch. If it is dirty, or another live
    session in the trunk is `busy`, stop and ask.
 5. **Baseline test of the trunk.** Start the trunk's test run in the background
-   now (`MIX_TEST_PARTITION=_main mix test`); it runs while Step 2 runs. A red
+   now (`MIX_TEST_PARTITION=_main mix test.parallel`); it runs while Step 2 runs. A red
    trunk is reported in Step 3, and the user decides whether to go on. Without
    this baseline, a failure after the first merge cannot be blamed on the merge
    or on the trunk.
@@ -288,12 +288,12 @@ For each branch, in that order:
      unique and must sort after the migrations the trunk had already. If one sorts
      earlier than a migration that already ran on the dev database, say so in the
      report; do not rename it without asking.
-5. **Tests:** `MIX_TEST_PARTITION=_main mix test` in the trunk. Run it in the
+5. **Tests:** `MIX_TEST_PARTITION=_main mix test.parallel` in the trunk. Run it in the
    background with the tool's own background option, not a shell `&`, and wait for
    the notification.
 6. **A failure:** work out from the failure and the two diffs whether the
    combination caused it or the branch brought it. Do not check out a parent to
-   run the tests there: `mix test` migrates the shared test database, so an older
+   run the tests there: the tests migrate the test databases, so an older
    commit would run against a newer schema and prove nothing. Fix what the
    combination broke, in a separate commit on the trunk that says which two pieces
    of work collided (on a protected trunk, after the user's OK). Check the known
@@ -470,7 +470,7 @@ Keep each run's output in `consolidate-N/logs/`. When a result arrives: report i
 append its lines to `test-log.jsonl` (the commit is the trunk HEAD the run started
 on), add it to the **Automated tests** section of `summary.md`, and update the
 "covered automatically" section of the plan if the run failed or found something.
-The `mix test` runs after the single merges are not logged: they ran on
+The `mix test.parallel` runs after the single merges are not logged: they ran on
 intermediate commits, and the `mix precommit` on the end state replaces them.
 
 When the free runs are done, ask whether to push the trunk to origin. Push only
