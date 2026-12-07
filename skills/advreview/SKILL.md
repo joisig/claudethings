@@ -109,6 +109,7 @@ these:
 
 - wrong (the reviewer lacks context, or is simply mistaken);
 - about a tradeoff or decision that is already made, by the user or with the user.
+- a trivial bug where the fix is close to zero-risk (no need to re-review these)
 
 Flags do not count against a clean review, and they never cause another round. Each
 round is context free, so the same flags come back; keep one combined list over all
