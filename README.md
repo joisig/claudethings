@@ -15,6 +15,7 @@ matching permissions to `~/.claude/settings.json`.
 | `wtconsolidate` | Merge finished work from a repo's parallel worktrees into main, then write a test plan (linked into bboo only) |
 | `projects` | My project tracker in `~/p/projects`: briefs, to-dos, waits on people, what fits the time I have |
 | `mailtriage` | Triage the CrankWheel inbox and upcoming Superhuman reminders into the project tracker |
+| `beeminder-cw` | Enter daily CrankWheel hours (from `daylog`) into the Beeminder goal `timeboxcrankwheel`; token in `~/.nonsensitive-env/beeminder_token` |
 
 `daylog` combines Google Calendar and sent mail (via `gog`), git commits across
 my repos, GitHub activity, and my Bear WPlan/DPlan notes. Repos and accounts are

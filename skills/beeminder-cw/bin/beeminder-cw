@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""beeminder-cw - read and set the daily CrankWheel hours on Joi's Beeminder goal.
+
+  beeminder-cw show [DAYS]                 goal state and the last DAYS days (default 14)
+  beeminder-cw set [--dry-run] [--replace] YYYY-MM-DD=HOURS ...
+
+`set` gives each day exactly one real datapoint; new ones get no comment:
+  - no real datapoint yet: create one (Beeminder then drops that day's
+    pessimistic presumption by itself)
+  - one real datapoint with the same value: leave it
+  - one real datapoint with another value: report it, and change only its value with --replace
+  - more than one real datapoint: report them and leave the day alone
+
+The token is read from ~/.nonsensitive-env/beeminder_token (the token only), or
+from $BEEMINDER_TOKEN. It is never printed. Run one `set` at a time: two at once
+could both create a datapoint for the same empty day.
+"""
+
+import datetime
+import json
+import math
+import os
+import sys
+import urllib.parse
+import urllib.request
+
+# Fixed on purpose: the permission grant in install.sh covers this one goal only.
+USER = "joi"
+GOAL = "timeboxcrankwheel"
+TOKEN_FILE = os.path.expanduser("~/.nonsensitive-env/beeminder_token")
+BASE = f"https://www.beeminder.com/api/v1/users/{USER}/goals/{GOAL}"
+PRESUMPTION = "PESSIMISTIC PRESUMPTION #THISWILLSELFDESTRUCT"
+
+
+def token():
+    tok = os.environ.get("BEEMINDER_TOKEN")
+    if not tok:
+        with open(TOKEN_FILE) as f:
+            tok = f.read()
+    tok = tok.strip()
+    if not tok:
+        sys.exit(f"empty Beeminder token in {TOKEN_FILE}")
+    return tok
+
+
+def call(method, path, params):
+    tok = token()
+    params = dict(params, auth_token=tok)
+    url = BASE + path
+    data = None
+    if method == "GET":
+        url += "?" + urllib.parse.urlencode(params)
+    else:
+        data = urllib.parse.urlencode(params).encode()
+    req = urllib.request.Request(url, data=data, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace").replace(tok, "<token>")[:300]
+        sys.exit(f"Beeminder {method} {path} failed: HTTP {e.code} {body}")
+
+
+def is_presumption(dp):
+    return PRESUMPTION in (dp.get("comment") or "")
+
+
+def datapoints_since(day):
+    """All datapoints with daystamp >= day (YYYYMMDD), newest first."""
+    days_back = (datetime.date.today() - datetime.datetime.strptime(day, "%Y%m%d").date()).days
+    count = max(60, days_back * 3 + 30)
+    dps = call("GET", "/datapoints.json", {"sort": "daystamp", "count": count})
+    # A full page that does not reach back past `day` may be missing datapoints on it.
+    if len(dps) >= count and min(d["daystamp"] for d in dps) >= day:
+        sys.exit(f"could not read every datapoint back to {day} in one page of {count}; refusing to go on")
+    return [d for d in dps if d["daystamp"] >= day]
+
+
+def fmt(v):
+    return f"{v:g}"
+
+
+def show(days):
+    g = call("GET", ".json", {})
+    print(f"{GOAL}: {g.get('goal_type')} goal in {g.get('gunits')}, rate {g.get('rate')}/{g.get('runits')}, "
+          f"safe buffer {g.get('safebuf')} day(s), limit {g.get('limsum')}")
+    since = (datetime.date.today() - datetime.timedelta(days=days - 1)).strftime("%Y%m%d")
+    by_day = {}
+    for d in datapoints_since(since):
+        by_day.setdefault(d["daystamp"], []).append(d)
+    for i in range(days):
+        day = (datetime.date.today() - datetime.timedelta(days=i)).strftime("%Y%m%d")
+        dps = by_day.get(day, [])
+        if not dps:
+            print(f"  {day}  (none)")
+        for d in dps:
+            tag = "  presumption" if is_presumption(d) else ""
+            note = f"  comment: {d['comment']!r}" if d.get("comment") and not is_presumption(d) else ""
+            print(f"  {day}  {fmt(d['value'])}{tag}{note}")
+
+
+def parse_pair(arg):
+    try:
+        day, hours = arg.split("=", 1)
+        day = datetime.datetime.strptime(day, "%Y-%m-%d").strftime("%Y%m%d")
+        hours = float(hours)
+    except ValueError:
+        sys.exit(f"bad argument {arg!r}: expected YYYY-MM-DD=HOURS, e.g. 2026-12-09=2.5")
+    if day > datetime.date.today().strftime("%Y%m%d"):
+        sys.exit(f"{arg!r} is in the future; enter a day only once it has started")
+    if not math.isfinite(hours) or not 0 <= hours <= 24 or (hours * 4) % 1:
+        sys.exit(f"bad hours in {arg!r}: must be 0 to 24 in quarter-hour steps")
+    return day, hours
+
+
+def set_days(args):
+    unknown = [a for a in args if a.startswith("-") and a not in ("--dry-run", "--replace")]
+    if unknown:
+        sys.exit(f"unknown option(s) {' '.join(unknown)}; only --dry-run and --replace")
+    dry = "--dry-run" in args
+    replace = "--replace" in args
+    pairs = [parse_pair(a) for a in args if not a.startswith("-")]
+    if not pairs:
+        sys.exit("nothing to set: give YYYY-MM-DD=HOURS pairs")
+    days = [day for day, _ in pairs]
+    dupes = sorted({d for d in days if days.count(d) > 1})
+    if dupes:
+        sys.exit(f"day(s) given more than once: {' '.join(dupes)}")
+    by_day = {}
+    for d in datapoints_since(min(day for day, _ in pairs)):
+        if not is_presumption(d):
+            by_day.setdefault(d["daystamp"], []).append(d)
+    for day, hours in pairs:
+        real = by_day.get(day, [])
+        if len(real) > 1:
+            vals = ", ".join(fmt(d["value"]) for d in real)
+            print(f"{day}  SKIPPED: {len(real)} datapoints already ({vals}); fix by hand")
+        elif len(real) == 1 and real[0]["value"] == hours:
+            print(f"{day}  {fmt(hours)}  already there")
+        elif len(real) == 1 and not replace:
+            print(f"{day}  SKIPPED: has {fmt(real[0]['value'])}, wanted {fmt(hours)}; use --replace to change it")
+        elif len(real) == 1:
+            if not dry:
+                call("PUT", f"/datapoints/{real[0]['id']}.json", {"value": hours})
+            print(f"{day}  {fmt(real[0]['value'])} -> {fmt(hours)}  {'would replace' if dry else 'replaced'}")
+        else:
+            if not dry:
+                call("POST", "/datapoints.json", {"daystamp": day, "value": hours, "comment": ""})
+            print(f"{day}  {fmt(hours)}  {'would create' if dry else 'created'}")
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    if argv[0] == "show":
+        show(int(argv[1]) if len(argv) > 1 else 14)
+    elif argv[0] == "set":
+        set_days(argv[1:])
+    else:
+        sys.exit(f"unknown command {argv[0]!r}; see --help")
+
+
+if __name__ == "__main__":
+    main()

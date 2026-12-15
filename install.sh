@@ -11,6 +11,7 @@
 # - visualexplain: Draw a plan, a change or a subsystem as a pan-and-zoom HTML page
 # - wtconsolidate: Consolidate finished worktree work on main (linked into bboo only)
 # - projects: The project tracker in ~/p/projects (skill, tool and two hooks)
+# - beeminder-cw: Enter daily CrankWheel hours into the Beeminder goal timeboxcrankwheel
 #
 
 set -e
@@ -43,11 +44,11 @@ for skill in bear-notes clipboard-markdown clipboard-richtext checkscreenshot sh
     echo "  $skill -> $skill_dir/SKILL.md"
 done
 
-# daylog, advreview, visualexplain, projects and mailtriage ship more than a SKILL.md (bin/, for
+# daylog, advreview, visualexplain, projects, mailtriage and beeminder-cw ship more than a SKILL.md (bin/, for
 # daylog config.sh and reference/, for visualexplain the canvas shell), so the whole
 # directory is linked rather than the single file.
 chmod +x "$SCRIPT_DIR/skills/advreview/bin/advreview-listen"
-for skill in daylog advreview visualexplain projects mailtriage; do
+for skill in daylog advreview visualexplain projects mailtriage beeminder-cw; do
     chmod +x "$SCRIPT_DIR/skills/$skill/bin/$skill"
     skill_dir="$CLAUDE_DIR/skills/$skill"
     [ -L "$skill_dir" ] && rm -f "$skill_dir"
@@ -121,6 +122,7 @@ advreview = os.path.expanduser("~/.claude/skills/advreview/bin/advreview")
 wtsurvey = os.path.expanduser("~/p/claudethings/skills/wtconsolidate/bin/wtsurvey")
 visualexplain = os.path.expanduser("~/.claude/skills/visualexplain/bin/visualexplain")
 projects = os.path.expanduser("~/.claude/skills/projects/bin/projects")
+beeminder_cw = os.path.expanduser("~/.claude/skills/beeminder-cw/bin/beeminder-cw")
 # File rules need "~/" or "//" for paths outside the project; a single leading "/" is
 # relative to the settings file.
 projects_repo = "~/p/projects"
@@ -163,6 +165,9 @@ new_permissions = [
     f"Read({projects_repo}/**)",
     f"Edit({projects_repo}/**)",
     "Skill(projects)",
+    # beeminder-cw (reads the token from ~/.nonsensitive-env; writes only to the one goal)
+    f"Bash({beeminder_cw}:*)",
+    "Skill(beeminder-cw)",
     # shared temp file
     "Edit(/tmp/clipboard_content.md)",
 ]
