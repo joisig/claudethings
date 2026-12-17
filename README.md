@@ -28,6 +28,13 @@ read it sends the request to `skills/advreview/bin/advreview-listen`, which
 `tools/dev-services` starts outside the sandbox. The rules for when Claude runs it
 without being asked are in `~/.claude/CLAUDE.md`.
 
+`tools/araxis-diff` shows a git diff in Araxis Merge, also from a sandboxed session:
+`araxis-diff` is `git ad` (unstaged), `araxis-diff --staged` is `git ads`, and a range
+such as `main...HEAD` works too. It returns when the comparison is closed, so Claude
+runs it in the background. In the sandbox, git writes the two sides to temp folders and
+`tools/araxis-diff-listen`, which `tools/dev-services` starts outside the sandbox, opens
+them in Araxis. Tests: `python3 -m unittest discover tools/tests`.
+
 `visualexplain` writes one HTML file to the `tmp/<date>-<subject>/` folder of the repo
 it runs in (or to the session scratchpad when `tmp/` is not git-ignored there). The
 page links the canvas shell, `skills/visualexplain/canvas.css` and `canvas.js`, by

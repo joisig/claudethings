@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""Runs OUTSIDE the sandbox. Opens folder comparisons in Araxis Merge for tools/araxis-diff,
+which a sandboxed session uses because it cannot start Araxis itself.
+
+A request on the unix socket ~/.local/run/araxis-diff.sock is two lines: the left and the
+right folder. The answer, sent when the user closes the comparison, is one line: the exit
+status. Nothing from a request is ever executed, and git is never run here (see
+tools/araxis-diff for why). Only the two folders of one `git difftool --dir-diff` are
+accepted, so a request cannot name just any folder. (Files in them can still be symlinks
+to anywhere; what they point to is shown to the user only, never to the session.)
+
+Usage: araxis-diff-listen   (tools/dev-services starts it)
+"""
+
+import fcntl
+import os
+import re
+import socketserver
+import stat
+import subprocess
+import sys
+
+COMPARE = os.environ.get(
+    "ARAXIS_DIFF_COMPARE", "/Applications/Araxis Merge.app/Contents/Utilities/compare"
+)
+SOCKET = os.environ.get(
+    "ARAXIS_DIFF_SOCKET", os.path.expanduser("~/.local/run/araxis-diff.sock")
+)
+
+
+# What `git difftool --dir-diff` makes: <temp folder>/git-difftool.XXXXXX/left and /right.
+LEFT_FOLDER = re.compile(r"(/.*)?/git-difftool\.[A-Za-z0-9]+/left")
+
+
+def log(message):
+    print(f"araxis-diff: {message}", flush=True)
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        left = self.rfile.readline().decode().rstrip("\n")
+        if not left:
+            return  # the client only checked that we are here
+        right = self.rfile.readline().decode().rstrip("\n")
+
+        # Resolved, so that the folders are not symlinks to somewhere else. (The files in
+        # the right one can be: git links them to the working tree.)
+        left, right = os.path.realpath(left), os.path.realpath(right)
+        if not (
+            LEFT_FOLDER.fullmatch(left)
+            and right == os.path.join(os.path.dirname(left), "right")
+            and os.path.isdir(left)
+            and os.path.isdir(right)
+        ):
+            log(f"refused, not the two folders of a git difftool: {left!r} {right!r}")
+            self.reply(2)
+            return
+
+        log(f"opening {left!r} and {right!r}")
+        # The same command line as git's own araxis integration.
+        status = subprocess.run([COMPARE, "-wait", "-2", left, right]).returncode
+        log(f"closed {left!r} (status {status})")
+        self.reply(status if 0 <= status <= 255 else 1)
+
+    def reply(self, status):
+        try:
+            self.wfile.write(f"{status}\n".encode())
+        except OSError:
+            log("the session that asked is gone")
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def main():
+    os.makedirs(os.path.dirname(SOCKET), exist_ok=True)
+    # Held until this process ends.
+    lock = os.open(SOCKET + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        log(f"another listener already serves {SOCKET}")
+        return
+    # Left over from a listener that was killed. Anything else stays, and the bind fails.
+    if os.path.lexists(SOCKET) and stat.S_ISSOCK(os.lstat(SOCKET).st_mode):
+        os.unlink(SOCKET)
+    os.umask(0o077)
+    with Server(SOCKET, Handler) as server:
+        log(f"listening on {SOCKET}")
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)

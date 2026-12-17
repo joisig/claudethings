@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# araxis-diff - show a git diff to the user in Araxis Merge. Works in and out of the sandbox.
+#
+#   araxis-diff                      unstaged changes (same as `git ad`)
+#   araxis-diff --staged             staged changes (same as `git ads`)
+#   araxis-diff main...HEAD          any commit or range that `git diff` takes
+#   araxis-diff [...] -- <path>...   only these paths
+#
+# Claude: run this only when the user asks to see the diff. Before that, show a diff stat
+# or a summary of 10 lines or less in the chat.
+#
+# Runs in the current directory (a git repository or worktree). Returns when the user
+# closes the comparison in Araxis, so Claude must run it in the background. Edits that
+# the user makes on the right side of an unstaged diff go into the working tree.
+#
+# In the "safehouse" sandbox Araxis is not reachable. There, git still runs in here and
+# writes the two sides to temp folders, and araxis-diff-listen (outside the sandbox,
+# started by dev-services) opens those folders. Git must not run on the outside: the
+# sandbox can write a repository's .git/config, and that can name commands to run.
+
+set -u
+
+COMPARE="${ARAXIS_DIFF_COMPARE:-/Applications/Araxis Merge.app/Contents/Utilities/compare}"
+SOCKET="${ARAXIS_DIFF_SOCKET:-$HOME/.local/run/araxis-diff.sock}"
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+
+die() { echo "araxis-diff: $*" >&2; exit 2; }
+
+# Sends the arguments to the listener, one per line, and waits for an exit status.
+# No arguments: only checks that the listener is there. Perl, because the sandbox has no
+# system Python, and the asdf one depends on the current directory.
+ask_listener() {
+  /usr/bin/perl -MIO::Socket::UNIX -e '
+    my $path = shift;
+    my $s = IO::Socket::UNIX->new(Type => SOCK_STREAM, Peer => $path) or do {
+      print STDERR "araxis-diff: the listener is not running ($!). Start it outside the sandbox: ~/p/claudethings/tools/araxis-diff-listen (tools/dev-services starts it too).\n";
+      exit 2;
+    };
+    exit 0 unless @ARGV;
+    print $s map { "$_\n" } @ARGV;
+    $s->flush;
+    my $status = <$s>;
+    if (!defined $status) {
+      print STDERR "araxis-diff: the listener stopped before the comparison was closed\n";
+      exit 2;
+    }
+    exit $status;
+  ' "$SOCKET" "$@"
+}
+
+# Called by `git difftool` below, with the two folders. The mode is in the environment
+# because git runs a folder-diff --extcmd as a plain program path, without arguments.
+if [ -n "${ARAXIS_DIFF_OPEN:-}" ]; then
+  [ $# -eq 2 ] || die "expected two folders from git difftool"
+  ask_listener "$1" "$2"
+  exit $?
+fi
+
+# Only --staged, commits and paths. Other git options could run commands (--extcmd).
+for arg in "$@"; do
+  case "$arg" in
+    --) break ;;
+    --staged|--cached) ;;
+    -*) sed -n '2,11p' "$SELF" | sed 's/^# \{0,1\}//' >&2; die "unknown option: $arg" ;;
+  esac
+done
+
+git rev-parse --is-inside-work-tree >/dev/null || exit 2
+
+# Only an unstaged diff could have shown them.
+untracked=""
+case "${1:-}" in
+  "") untracked="$(git ls-files --others --exclude-standard "$(git rev-parse --show-toplevel)")" ;;
+  --) untracked="$(git ls-files --others --exclude-standard "$@")" ;;
+esac
+if [ -n "$untracked" ]; then
+  echo "araxis-diff: untracked files are not in the diff (git add -N <file> includes them):" >&2
+  echo "$untracked" | head -n 20 | sed 's/^/  /' >&2
+fi
+
+git diff --quiet "$@"
+case $? in
+  0) echo "araxis-diff: nothing to show, the diff is empty"; exit 0 ;;
+  1) ;;
+  *) exit 2 ;;
+esac
+
+# -r, not -x: in the sandbox the file cannot be read or started, but -x is still true.
+if [ -r "$COMPARE" ] && [ -z "${ARAXIS_DIFF_FORCE_LISTENER:-}" ]; then
+  git -c difftool.araxis.path="$COMPARE" difftool --tool=araxis --trust-exit-code --dir-diff "$@"
+else
+  ask_listener || exit $?
+  ARAXIS_DIFF_OPEN=1 git difftool --extcmd="$SELF" --dir-diff "$@"
+fi

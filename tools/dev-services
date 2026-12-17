@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Runs the vscode-proxy and advreview listeners in background + ngrok in foreground.
-# Ctrl+C stops both.
+# Runs the listeners that serve sandboxed Claude sessions in background + ngrok in foreground.
+# Ctrl+C stops them all.
+#
+#   vscode-proxy-listen   opens files in VS Code       client: tools/vscode-proxy ($EDITOR)
+#   araxis-diff-listen    shows diffs in Araxis Merge  client: tools/araxis-diff [--staged]
+#   advreview-listen      runs Codex reviews           client: skills/advreview/bin/advreview
 
 trap 'kill $(jobs -p) 2>/dev/null; exit' INT TERM
 
 ~/p/claudethings/tools/vscode-proxy-listen &
+~/p/claudethings/tools/araxis-diff-listen &
 ~/.claude/skills/advreview/bin/advreview-listen &
 ngrok start --all
