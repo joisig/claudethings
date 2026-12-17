@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # Runs the listeners that serve sandboxed Claude sessions in background + ngrok in foreground.
-# Ctrl+C stops them all.
+# Ctrl+C stops them all, and so does ngrok when it ends by itself.
 #
 #   vscode-proxy-listen   opens files in VS Code       client: tools/vscode-proxy ($EDITOR)
 #   araxis-diff-listen    shows diffs in Araxis Merge  client: tools/araxis-diff [--staged]
 #   advreview-listen      runs Codex reviews           client: skills/advreview/bin/advreview
 
-trap 'kill $(jobs -p) 2>/dev/null; exit' INT TERM
+# Stops each listener and the `cat` it waits in, which would otherwise live on and swallow
+# the next request. A review that is running is left to finish; it ends by itself.
+stop_all() {
+  local pid
+  for pid in $(jobs -p); do kill "$pid" $(pgrep -P "$pid" -x cat); done 2>/dev/null
+}
+trap stop_all EXIT
+trap exit INT TERM HUP
 
 ~/p/claudethings/tools/vscode-proxy-listen &
 ~/p/claudethings/tools/araxis-diff-listen &
