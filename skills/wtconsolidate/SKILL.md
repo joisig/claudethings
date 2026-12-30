@@ -1,6 +1,6 @@
 ---
 name: wtconsolidate
-description: Consolidate completed work from a repo's parallel worktrees into the main worktree - survey every worktree and its Claude Code sessions, ask about the doubtful ones, merge the finished ones into main (most conflict-prone first, tests after each merge), bring the worktrees back in line, tag the start and the end, then write a light HTML test plan and start the automated tests. Written for the bboo worktrees under ~/q/bboo. Use when the user types /wtconsolidate or asks to consolidate, gather or merge up the worktrees.
+description: Consolidate completed work from a repo's parallel worktrees into the main worktree - survey every worktree and its Claude Code sessions, and the parked branches in the project tracker, ask about the doubtful ones, merge the finished ones into main (most conflict-prone first, tests after each merge), bring the worktrees back in line, tag the start and the end, then write a light HTML test plan and start the automated tests. Written for the bboo worktrees under ~/q/bboo. Use when the user types /wtconsolidate or asks to consolidate, gather or merge up the worktrees.
 ---
 
 # wtconsolidate — gather finished worktree work on main
@@ -9,6 +9,10 @@ Several worktrees carry work in parallel, each with its own Claude Code sessions
 A consolidation moves everything that is finished onto the trunk, brings the
 worktrees back in line with it, and leaves the user with a short plan of what is
 still to test by hand.
+
+A **parked branch** takes part too: a finished feature branch that is in no worktree,
+because the trunk could not take it yet. Its record is a "Consolidate branch" item in
+the project tracker (the `projects` skill has the form).
 
 This file describes the bboo setup. "Other repositories" at the end says what to
 replace elsewhere.
@@ -48,19 +52,21 @@ worktree instead (for example when main is busy or carries unfinished work), see
 ## Tool
 
 ```bash
-~/p/claudethings/skills/wtconsolidate/bin/wtsurvey survey --repo ~/q/bboo/main --only secondary,tertiary,quaternary,quinary,senary,septary
+~/p/claudethings/skills/wtconsolidate/bin/wtsurvey survey --repo ~/q/bboo/main --only secondary,tertiary,quaternary,quinary,senary,septary [--branches <parked>,<parked>]
 ~/p/claudethings/skills/wtconsolidate/bin/wtsurvey tail <worktree dir> [-n 40] [--sessions 2]
 ```
 
 `--only` is the list of worktrees that take part. Everything else (release
-worktrees, scratch worktrees) is skipped and never touched.
+worktrees, scratch worktrees) is skipped and never touched. `--branches` is the list
+of parked branches; the predictions then include them, marked "(parked)".
 
 `survey` is read-only. It prints, per worktree: branch, home branch, dirty files,
 commits ahead of and behind the trunk, and the Claude Code sessions with their
 status. Then the predicted result of each merge into the trunk, the same for each
 pair of worktrees (with the commits two of them have in common that the trunk
-lacks), the last commit all of them share, and the `consolidate-*` tags
-with the next number.
+lacks), the last commit all of them share, the `consolidate-*` tags
+with the next number, and the other unmerged branches: those in no surveyed worktree
+and not in `--branches`, with a tip newer than the last `consolidate-end` tag.
 
 `tail` prints the last messages of the sessions that ran in one worktree, live
 sessions first.
@@ -108,8 +114,8 @@ The sections:
 
 | Section | Written at | Contents |
 |---|---|---|
-| **Decision** | end of Step 3 | Every worktree: branch, group (consolidate / leave / receives main only), the evidence or the user's answer behind it |
-| **Merges** | Step 5, after each merge | Branch and its worktree, the sha that was merged, the trunk HEAD before and after, conflicts and how each was resolved, what the semantic check found, collision fixes with their commits, the test result. Say where it was difficult |
+| **Decision** | end of Step 3 | Every worktree and parked branch: branch, group (consolidate / leave / receives main only), the evidence or the user's answer behind it |
+| **Merges** | Step 5, after each merge | Branch and its worktree (or "parked"), the sha that was merged, the trunk HEAD before and after, conflicts and how each was resolved, what the semantic check found, collision fixes with their commits, the test result. Say where it was difficult |
 | **Worktrees after** | Step 6 | Each worktree: branch before → after, sha before → after, or why it was left alone. Sessions that were told |
 | **Feature branches merged** | Step 6 | Each feature branch that is now on main, and that it still exists |
 | **Changes by theme** | Step 8 | The overview, and the range it covers |
@@ -148,16 +154,28 @@ line for a theme and `what`, across all the folders, is the current state.
 1. Run `git -C ~/q/bboo/main fetch origin`. If it fails, ask the user to run it
    (see the setup table) and compare again. If the trunk is behind its upstream,
    stop and ask the user: merging on top of a stale trunk makes the push harder.
-2. Run `wtsurvey survey`. Call `ListAgents` too: it is the authority on which
-   sessions are live, and it gives the names you need for Step 7.
-3. A consolidation is unfinished when the survey says `UNFINISHED` (a start tag
+2. Find the parked branches: the open items in the tracker whose `Size:` line names
+   this repo.
+   `grep -rnF -A6 --include='*.md' --exclude-dir=archive -e '- [ ] Consolidate branch `' ~/p/projects`
+   Note each one's project file, gate (`Not before:`), sha and `How:` line.
+3. Run `wtsurvey survey`, with those branches in `--branches`. Call `ListAgents` too:
+   it is the authority on which sessions are live, and it gives the names you need for
+   Step 7.
+   - `NOT PARKED`: the branch is checked out somewhere. In a participating worktree,
+     handle it as that worktree, not twice; the item's gate and sha still count (Step 2).
+     In any other worktree, it goes to **Ask**.
+   - **Other unmerged branches** are the safety net: work that left its worktree
+     without an item. Each one goes to **Ask** in Step 3, except the release branches.
+     Older ones are ignored. If there are any, run the survey again with them in
+     `--branches` too, so that the predictions show what contains them.
+4. A consolidation is unfinished when the survey says `UNFINISHED` (a start tag
    without an end tag), or when the newest `tmp/*-wtconsolidate/consolidate-N/summary.md` does not
    say `Status: finished`. Read that summary and the start tag's message
    (`git tag -l -n99 consolidate-start-N`), work out how far it came, and ask the
    user whether to continue it or to start a new one.
-4. The trunk must be clean and on its branch. If it is dirty, or another live
+5. The trunk must be clean and on its branch. If it is dirty, or another live
    session in the trunk is `busy`, stop and ask.
-5. **Baseline test of the trunk.** Start the trunk's test run in the background
+6. **Baseline test of the trunk.** Start the trunk's test run in the background
    now (`MIX_TEST_PARTITION=_main mix test.parallel`); it runs while Step 2 runs. A red
    trunk is reported in Step 3, and the user decides whether to go on. Without
    this baseline, a failure after the first merge cannot be blamed on the merge
@@ -205,8 +223,14 @@ Then sort the worktrees into three groups:
 | **Leave** | Verdict in progress |
 | **Ask** | Everything else: unclear, complete but dirty, complete but a session is waiting, a home branch with commits that are not on the trunk while the worktree is on a feature branch, a detached HEAD, no session record at all |
 
-**Work that travels together.** Worktrees merge each other. When the survey shows
-that a worktree you would consolidate contains another one, or has `COMMON
+**Parked branches** need no sub-agent: the item is the evidence. A parked branch is
+**Consolidate** only when its gate is met and its tip is still the sha in the item. An
+item in "Ready for me" without `Not before:` has its gate met. A free-text gate is
+never met on its own: ask the user. An unmet gate, a moved tip, a paused project, or a
+branch that the survey calls `MISSING`, `MERGED` or `UNRELATED` goes to **Ask**.
+
+**Work that travels together.** Worktrees and parked branches merge each other. When
+the survey shows that one you would consolidate contains another one, or has `COMMON
 COMMITS` with it, merging the first brings that part of the second onto the trunk
 too. If the second is not in **Consolidate**, the first goes to **Ask**: the user
 decides between both, neither, or accepting that the shared commits go in. Name
@@ -222,7 +246,8 @@ match is lost. Keep the list for the final report.
 
 ## Step 3 — ask the user
 
-Show one table: worktree, branch, group, and the one-line reason. Include a row
+Show one table: worktree, branch, group, and the one-line reason. Parked branches get
+rows too, with "parked" in place of the worktree name. Include a row
 for the trunk's own work and one for the baseline test result. Then ask about
 the **Ask** group with `AskUserQuestion`, one question per worktree, grouped in as
 few calls as possible. A red baseline is one more question: go on, or stop. Typical options: consolidate it; do not consolidate it (it still receives main in
@@ -230,8 +255,18 @@ Step 6 if it is clean); do not touch it at all; commit the
 dirty files first and then consolidate (name the files); consolidate the committed
 part and leave the dirty files where they are.
 
-The user can also move a worktree between **Consolidate** and **Leave**. Go on
-only when every worktree has a group. If nothing is left to consolidate, say so
+For a parked branch, show the item's gate and `How:` line in the question. The options:
+consolidate it at its current tip, or leave it parked. For a branch from the safety
+net: consolidate it, it is ready but must wait (write the item, as the `projects`
+skill says), or leave it alone. A `MERGED` or `MISSING` branch has nothing to merge:
+ask whether to check off, correct or drop its item, and do that even when the
+consolidation stops here. First see which branches contain the item's sha
+(`git branch --contains <sha>`): it can be missing from the trunk, and merging one of
+them brings it along. An `UNRELATED` branch can only be left alone.
+
+The user can also move a worktree or a parked branch between **Consolidate** and
+**Leave**. Go on only when every one of them has a group, and check "Work that travels
+together" again on the final groups. If nothing is left to consolidate, say so
 and stop before the start tag.
 
 Then write the **Decision** section of `summary.md` and show it: this is the
@@ -252,6 +287,7 @@ Consolidation N, started <date and time>
 trunk main <sha>
 consolidate secondary  joi-reglaMatchingAndSuperMcp <sha>
 consolidate tertiary   tertiary <sha>
+consolidate parked     booksReview <sha>
 leave       quaternary quaternary <sha> (dirty)
 summary-base <sha> (<consolidate-end-(N-1), or "last aligned" on the first run>)
 ```
@@ -271,7 +307,8 @@ For each branch, in that order:
    still be the sha in the start tag, the worktree must still be clean, and no
    session in it may be `busy` (run the survey again, or `git rev-parse` and
    `git status`). If the tip moved, stop and ask: the new commits were not part
-   of the decision.
+   of the decision. For a parked branch, check only the tip: it has no worktree and
+   no session.
 2. Note the trunk HEAD. Then merge the approved sha, always with a merge commit:
    `git -C ~/q/bboo/main merge --no-ff -m "Merge branch '<branch>' (consolidation N)" <sha>`.
 3. **Conflicts:** resolve them with both sides' intent in mind. Read the commits
@@ -299,7 +336,7 @@ For each branch, in that order:
    of work collided (on a protected trunk, after the user's OK). Check the known
    collisions in the setup table first. If the fix is not small, or the branch itself is broken, stop
    and ask: fix here, or undo this merge (back to the HEAD noted in point 2) and
-   move the worktree to **Leave**. If the undone merge added migrations, tell the
+   move the worktree or parked branch to **Leave**. If the undone merge added migrations, tell the
    user that the test database is now ahead of the code and needs a reset; do not
    reset it yourself.
 7. Add this merge to the **Merges** section of `summary.md`, and tell the user in
@@ -331,6 +368,9 @@ is on the trunk already, and only the switch back to the home branch waits.
    Step 3) and the checkout or the merge refuses, leave the worktree as it is and
    report it.
 
+**Parked branches** have no worktree to bring in line. The branch is not deleted; list
+it under **Feature branches merged**.
+
 **The other worktrees** receive the trunk only when all of this holds: the tree
 is clean, no session in it is `busy`, and the survey's kind of prediction
 (`git merge-tree --write-tree <head> main`) says the merge is clean. Then
@@ -360,7 +400,7 @@ conflict). Then one line that says which files.
 
 ## Step 8 — end tag, migrations, summary
 
-1. `git -C ~/q/bboo/main tag -a consolidate-end-N -m "<worktrees consolidated, worktrees left>"`.
+1. `git -C ~/q/bboo/main tag -a consolidate-end-N -m "<worktrees and parked branches consolidated, and those left>"`.
 2. Run `mix ecto.migrate` in the trunk (bboo runs migrations only from `main`).
    If a migration fails, stop and report; do not roll back on your own.
 3. Give the user an overview of what is new on the trunk, **theme by theme, not
@@ -413,8 +453,8 @@ range touches the files it lists.
 
 Contents, in this order:
 
-1. **Header:** consolidation N, the date, the range, the worktrees that went in
-   and the ones that were left.
+1. **Header:** consolidation N, the date, the range, the worktrees and parked
+   branches that went in and the ones that were left.
 2. **Setup:** checklists and runbooks for what the changes need before testing:
    migrations (already run, say which), new settings or secrets, toggles under
    `/super`, seed data, services to restart. Commands in copyable blocks.
@@ -424,7 +464,7 @@ Contents, in this order:
    tested as done, with a note of what was tested.
 4. **Covered automatically:** what the runs of Step 10 check, so that the user
    does not repeat it by hand.
-5. **Left out:** worktrees that were not consolidated, and why.
+5. **Left out:** worktrees and parked branches that were not consolidated, and why.
 
 Checkbox state is kept in `localStorage`, so that a reload does not lose it. Plain
 styling, readable in light and dark mode, no external resources.
@@ -485,9 +525,14 @@ update the project with the `projects` skill: the Work line gets the merged sha 
 the **Merges** section, the items that landed are checked, and a whole project is
 proposed for closing. Do it in one `AskUserQuestion` call for all of them.
 
+Do the same for each branch that has a "Consolidate branch" item and is now on the
+trunk; its project is the file the item is in. Check off the item with the
+consolidation number and the merge sha. Then list the parked branches that were left,
+each with its gate.
+
 When the free runs are done, complete `summary.md` (the **Open** section) and show
-the user the whole of it in the chat, in short form: which worktrees were
-consolidated and which were left and why; which feature branches are now on main;
+the user the whole of it in the chat, in short form: which worktrees and parked
+branches were consolidated and which were left and why; which feature branches are now on main;
 how each merge went and where it was difficult; what was tested automatically and
 the results; what the user has tested by hand so far; sessions that were told;
 what is still running or open. End with the paths of `summary.md` and the test
@@ -546,6 +591,12 @@ with that worktree as the target in place of the trunk. What changes:
   predictions against the target yourself: `git merge-tree --write-tree --name-only
   <target> <branch>`, and `git log --oneline <target>..<branch>` for what each
   branch brings.
+- **Parked branches:** the survey's `MERGED` and its list of other unmerged branches
+  are also measured against `main`: drop a branch that the target already contains. A
+  gate says what `main` is waiting for, and the target takes the branch to `main`
+  later, so an unmet gate still goes to **Ask**. Do not check off the item: add "in
+  <target> since consolidation N" to its `How:` line. The gate then still counts when
+  the target goes to `main`, and that consolidation checks it off.
 - **The target's home branch is not protected** (unless it is `main`), so collision
   fixes are committed without asking. Say each one in the report.
 - **Tests** use the target's private database: `MIX_TEST_PARTITION=_<target>`.

@@ -189,6 +189,25 @@ repeat; the last one is the current chunk's, and only it counts for `landed`). W
 branch name alone proves nothing: home branches get reused. A project that lands in
 chunks keeps the SHA of its latest chunk.
 
+**Parked branches.** A parked branch is finished and ready for consolidation, but main
+cannot take it yet and no worktree has it checked out. It is one item, in the project
+the branch belongs to:
+
+```markdown
+- [ ] Consolidate branch `<branch>`
+  - Not before: <what main is waiting for>
+  - Size: 15 min · normal · <main checkout>, branch <branch>
+  - How: ready at <sha>; <what to know at the merge: tests not run, open review points, migrations>
+```
+
+- The text always starts with ``Consolidate branch ` ``: `wtconsolidate` searches for it.
+- The item is in "Later" while main cannot take the branch, and in "Ready for me",
+  without `Not before:`, when it can.
+- When a finished branch leaves its worktree without being merged, write this item and
+  keep the project's Work line at the same branch and SHA. When the branch gets new
+  commits, renew the SHA in both. A branch that lands through a pull request
+  (`ship-branch`) does not need the item.
+
 **Derived, never written:** status (`ready`, `waiting`, `idle`, or the state when
 paused), next date (earliest open `Not before:` date, nudge or `Due:`), and who holds
 the ball (`Waiting:` handles).
@@ -204,6 +223,7 @@ the ball (`Waiting:` handles).
 | "What can I do today?" | `next`, then summarize |
 | "I have 40 minutes" / "three worktrees, 15 min shallow each" | See "Fitting work to time" |
 | "Who do I need to nudge?" | `next --nudges`, then offer drafts (see "Nudges") |
+| "This branch is ready but main can't take it yet" / "Park this branch" | Write the "Consolidate branch" item (see "Parked branches") and the Work line. Ask what main is waiting for if Joi did not say. Save |
 | "Let's wrap up" / a natural end point of work on a project | The handoff |
 | "Start a project for this" | Create the file from what this session knows, with a full brief. Save |
 | "Tidy up projects" | The tidy-up run |

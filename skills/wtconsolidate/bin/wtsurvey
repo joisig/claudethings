@@ -2,9 +2,12 @@
 """wtsurvey - read-only facts about a repo's worktrees, for the wtconsolidate skill.
 
   wtsurvey survey [--repo DIR] [--only NAME,NAME] [--exclude NAME,NAME]
+                  [--branches NAME,NAME]
       One block per worktree (branch, dirt, ahead/behind the trunk, Claude Code
       sessions), then merge predictions, the last commit all worktrees share,
-      and the consolidate-* tags.
+      the consolidate-* tags, and the unmerged branches that nothing above covers.
+      --branches adds parked branches (finished, but in no worktree) to the
+      predictions.
 
   wtsurvey tail <worktree-dir> [-n COUNT] [--sessions MAX]
       The last COUNT user/assistant messages of the Claude Code sessions that
@@ -117,10 +120,67 @@ def changed_files(repo, base, tip):
     return set(out(repo, "diff", "--name-only", f"{base}...{tip}").splitlines())
 
 
+def parked_branches(repo, names, trunk_branch, all_wts, wts):
+    """Print a block per branch in `names`; return (label, sha) of those to predict merges for."""
+    candidates = []
+    print("PARKED BRANCHES (from --branches)")
+    for name in names:
+        print(f"  {name}")
+        ref = f"refs/heads/{name}"
+        if git(repo, "show-ref", "--verify", "--quiet", ref, check=False).returncode != 0:
+            print("    MISSING: no local branch with this name")
+            continue
+        head = out(repo, "rev-parse", ref)
+        ahead = int(out(repo, "rev-list", "--count", f"{trunk_branch}..{head}"))
+        behind = int(out(repo, "rev-list", "--count", f"{head}..{trunk_branch}"))
+        print(f"    commits {ahead} ahead of {trunk_branch}, {behind} behind")
+        print(f"    last    {out(repo, 'log', '-1', '--format=%h %cd %s', '--date=format:%Y-%m-%d %H:%M', head)}")
+        holder = next((wt for wt in all_wts if wt.get("branch") == name), None)
+        if holder in wts:
+            print(f"    NOT PARKED: checked out in {holder['path']}, which is surveyed above")
+            continue
+        if holder:
+            print(f"    NOT PARKED: checked out in {holder['path']}, which does not take part")
+        if ahead == 0:
+            print(f"    MERGED: {trunk_branch} already contains it")
+        elif git(repo, "merge-base", trunk_branch, head, check=False).returncode != 0:
+            print(f"    UNRELATED: no common history with {trunk_branch}, so no prediction")
+        else:
+            candidates.append((f"{name} (parked)", head))
+    print()
+    return candidates
+
+
+def print_unlisted_branches(repo, trunk_branch, listed, cutoff, cutoff_name):
+    """The safety net: recent unmerged branches that are neither in `listed` nor older than `cutoff`."""
+    newer = f", newer than {cutoff_name}" if cutoff else ""
+    print(f"OTHER UNMERGED BRANCHES (in no surveyed worktree, not in --branches{newer})")
+    # Not out(): its strip() would eat the empty last fields.
+    unmerged = git(repo, "for-each-ref", "refs/heads", f"--no-merged={trunk_branch}", "--sort=-committerdate",
+                   "--format=%(refname:lstrip=2)%09%(committerdate:unix)%09%(objectname:short)%09"
+                   "%(committerdate:format:%Y-%m-%d %H:%M)%09%(worktreepath)%09%(subject)").stdout.splitlines()
+    rows = [r.split("\t", 5) for r in unmerged]
+    rows = [r for r in rows if r[0] not in listed]
+    if cutoff:
+        since = int(out(repo, "log", "-1", "--format=%ct", cutoff))
+        recent = [r for r in rows if int(r[1]) > since]
+    else:
+        print("  nothing to measure the age from; these are the newest 10")
+        recent = rows[:10]
+    for name, _, sha, date, path, subject in recent:
+        print(f"  {name}  {sha} {date} {subject}")
+        if path:
+            print(f"      checked out in {path}, which does not take part")
+    if not recent:
+        print("  none")
+    print(f"  ({len(rows) - len(recent)} older ones not shown)")
+
+
 def cmd_survey(args):
     repo = out(args.repo, "rev-parse", "--show-toplevel")
     excluded = {n for n in args.exclude.split(",") if n}
     only = {n for n in args.only.split(",") if n}
+    parked = list(dict.fromkeys(n for n in args.branches.split(",") if n))
     all_wts = worktrees(repo)
     trunk = all_wts[0]
     if "branch" not in trunk:
@@ -190,6 +250,13 @@ def cmd_survey(args):
     if skipped:
         print()
 
+    # Parked branches count for LAST ALIGNED only when no worktree has own commits:
+    # an old one would drag it far back.
+    aligned_heads = [head for _, head in candidates]
+    if parked:
+        candidates += parked_branches(repo, parked, trunk_branch, all_wts, wts)
+        aligned_heads = aligned_heads or [head for _, head in candidates]
+
     print(f"MERGE PREDICTION into {trunk_branch} (committed work only)")
     for name, head in candidates:
         clean, files = merge_prediction(repo, trunk_branch, head)
@@ -197,7 +264,7 @@ def cmd_survey(args):
         for f in files[:15]:
             print(f"      {f}")
     if not candidates:
-        print("  no worktree has commits ahead of the trunk")
+        print("  nothing has commits ahead of the trunk")
     print()
 
     if len(candidates) > 1:
@@ -207,6 +274,9 @@ def cmd_survey(args):
         print("PAIRWISE (files both sides changed since they diverged / predicted conflicts)")
         for i, (a, a_head) in enumerate(candidates):
             for b, b_head in candidates[i + 1:]:
+                if a_head == b_head:
+                    print(f"  {a} + {b}: the same commit, each contains the other")
+                    continue
                 base = out(repo, "merge-base", a_head, b_head)
                 if base in (a_head, b_head):
                     inner, outer = (a, b) if base == a_head else (b, a)
@@ -227,10 +297,11 @@ def cmd_survey(args):
     # The newest commit that the trunk and every worktree with own commits all
     # contain: the last moment they were aligned. Worktrees that are only behind
     # the trunk are left out, or one stale worktree would drag this far back.
-    if candidates:
-        base = out(repo, "merge-base", "--octopus", trunk_branch, *[h for _, h in candidates])
+    aligned = None
+    if aligned_heads:
+        aligned = out(repo, "merge-base", "--octopus", trunk_branch, *aligned_heads)
         print("LAST ALIGNED (newest commit shared by the trunk and all worktrees with own commits)")
-        print(f"  {out(repo, 'log', '-1', '--format=%h %cd %s', '--date=format:%Y-%m-%d %H:%M', base)}")
+        print(f"  {out(repo, 'log', '-1', '--format=%h %cd %s', '--date=format:%Y-%m-%d %H:%M', aligned)}")
         print()
 
     print("CONSOLIDATION TAGS")
@@ -247,6 +318,15 @@ def cmd_survey(args):
     if unfinished:
         print(f"  UNFINISHED: consolidate-start-{unfinished[-1]} has no end tag")
     print(f"  next number: {max(numbers['start'] | numbers['end'], default=0) + 1}")
+    print()
+
+    if numbers["end"]:
+        cutoff_name = f"consolidate-end-{max(numbers['end'])}"
+        cutoff = f"refs/tags/{cutoff_name}"
+    else:
+        cutoff, cutoff_name = aligned, "last aligned" if aligned else None
+    listed = {wt["branch"] for wt in wts if "branch" in wt} | set(parked)
+    print_unlisted_branches(repo, trunk_branch, listed, cutoff, cutoff_name)
 
 
 def message_text(entry):
@@ -369,6 +449,7 @@ def main():
     survey.add_argument("--repo", default=".")
     survey.add_argument("--exclude", default="")
     survey.add_argument("--only", default="")
+    survey.add_argument("--branches", default="")
     survey.set_defaults(func=cmd_survey)
     tail = sub.add_parser("tail")
     tail.add_argument("worktree")
