@@ -16,6 +16,7 @@ matching permissions to `~/.claude/settings.json`.
 | `projects` | My project tracker in `~/p/projects`: briefs, to-dos, waits on people, what fits the time I have |
 | `mailtriage` | Triage the CrankWheel inbox and upcoming Superhuman reminders into the project tracker |
 | `beeminder-cw` | Enter daily CrankWheel hours (from `daylog`) into the Beeminder goal `timeboxcrankwheel`; token in `~/.nonsensitive-env/beeminder_token` |
+| `characterize` | Made-up copies of customer files, made by a separate Claude Code on Bedrock in the EU, to develop and test against |
 
 `daylog` combines Google Calendar and sent mail (via `gog`), git commits across
 my repos, GitHub activity, and my Bear WPlan/DPlan notes. Repos and accounts are
@@ -68,6 +69,13 @@ reply into `~/p/projects` (`/mailtriage sweep` only looks for gaps). All mail ch
 through the Superhuman MCP, after my confirmation; it never sends. Its helper
 `skills/mailtriage/bin/mailtriage snapshot` joins the MCP results with
 `projects threads --json`. Tests: `python3 -m unittest discover skills/mailtriage/tests`.
+
+`characterize` keeps customer data out of normal sessions. Claude writes a brief, I run
+`skills/characterize/bin/characterize start <id> <files>` in a normal terminal, and a
+separate Claude Code on Bedrock in the EU (AWS keys from `~/.env/bboo-dev.sh`) makes the
+copies in `~/.characterize/<id>`, which sandboxed sessions cannot read. `release` hands
+over the copies after a leak check and my OK; `delete` removes the rest. Tests:
+`python3 -m unittest discover skills/characterize/tests`.
 
 `global/CLAUDE.md` is my global instructions file. `install.sh` links it to
 `~/.claude/CLAUDE.md`. `commands/commit.md` is my `/commit` command, linked to
