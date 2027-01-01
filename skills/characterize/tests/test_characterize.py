@@ -103,6 +103,7 @@ class Flow(Case):
         handoff = c.read_text(os.path.join(self.private, "HANDOFF.md"))
         self.assertNotIn("{{", handoff)
         self.assertIn("leakcheck " + JOB, handoff)
+        self.assertIn("delete " + JOB, handoff)
         self.assertEqual(os.stat(self.private).st_mode & 0o777, 0o700)
         with mock.patch.object(os, "execvpe") as run, mock.patch.object(os, "chdir"):
             self.run_quietly(c.start, JOB, [])

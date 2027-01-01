@@ -51,6 +51,7 @@ Build each copy as a new file. Do not edit or save over a copy of the original: 
 ## Check before you finish
 
 1. Write `notes/terms.txt`, one per line: every name of a company, person, project, street and place, and every web site and product name that you replaced. For an inflected language, write the stem, so that all forms are found. For a scan, add its numbers and codes too, because the search cannot read images.
-2. Run `{{LEAKCHECK}}`. It finds numbers, codes and emails by itself. Fix every hit, or explain in `notes/leak-check.md` why it is harmless, for example a common round price that occurs by chance.
+2. Run `{{TOOL}} leakcheck {{JOB}}`. It finds numbers, codes and emails by itself. Fix every hit, or explain in `notes/leak-check.md` why it is harmless, for example a common round price that occurs by chance.
 3. Render each copy to images and compare it with the original page by page. Look for names in images, which the search cannot read.
-4. Tell Joi in the chat what you made, which hits remain and why, and what to look at. Joi reviews `out/` and then runs `release`.
+4. Tell Joi in the chat what you made, which hits remain and why, and what to look at. Joi reviews `out/` and then runs `{{TOOL}} release {{JOB}}`.
+5. End that message with this reminder: when the other session needs no more changes to the copies, run `{{TOOL}} delete {{JOB}}`. It deletes the copied originals, the notes and this transcript, and nothing deletes them automatically. Do not run it yourself.

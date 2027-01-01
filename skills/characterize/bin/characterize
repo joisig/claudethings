@@ -169,9 +169,9 @@ def stage(job, sources, brief_text):
             os.mkdir(os.path.join(private, name))
         for source in sources:
             shutil.copy2(source, os.path.join(private, "originals"))
-        leakcheck_command = "%s leakcheck %s" % (os.path.realpath(__file__), job)
         handoff = read_text(os.path.join(REFERENCE, "HANDOFF.md"))
-        handoff = handoff.replace("{{LEAKCHECK}}", leakcheck_command).replace("{{PYTHON}}", DOC_PYTHON)
+        for name, value in (("TOOL", os.path.realpath(__file__)), ("JOB", job), ("PYTHON", DOC_PYTHON)):
+            handoff = handoff.replace("{{%s}}" % name, value)
         for name, text in (("HANDOFF.md", handoff), ("BRIEF.md", brief_text)):
             with open(os.path.join(private, name), "w", encoding="utf-8") as f:
                 f.write(text)
@@ -460,6 +460,7 @@ def release(job):
             target = os.path.join(shared, "out-%d" % (max([int(m.group(1)) for m in released if m] + [0]) + 1))
             os.rename(whole, target)
     print("Released to %s" % target)
+    print("The originals are still in %s. When the copies need no more changes: characterize delete %s" % (private, job))
 
 
 def delete(job):
