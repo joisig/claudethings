@@ -22,6 +22,8 @@ Always use that absolute path. Run it from the repository root.
 | `base <branch>` | The current branch against `<branch>` (Codex `/review`, against a base) |
 | `plan <file>` | The plan or design document at `<file>`, checked against the repository |
 
+Any mode can end with `--context <file>` (Step 2 says when).
+
 In every mode the reviewer is told not to run tests or builds. You run them yourself,
 and the Codex sandbox often cannot.
 
@@ -46,11 +48,27 @@ The tool finds the model itself: the newest one in Codex's catalog whose name co
 If nothing has changed since the last review of the same thing, say so and do not run
 it again. (A repeat inside the loop of Step 4 follows a fix, so something has changed.)
 
-## Step 2 — give the reviewer no context
+## Step 2 — context: none for rounds 1 to 3
 
-The reviewer starts fresh on purpose. Do not add a summary, the reasons for a
-decision, or a list of known limits. The tool sends only the review request, and it
-has no option for more. Do not work around that.
+The reviewer starts fresh on purpose. In the first three rounds on the same work, do
+not add a summary, the reasons for a decision, or a list of known limits.
+
+Give context with `--context <file>` in two cases:
+
+- **From the 4th round on the same work.** Count all rounds, also those from an earlier
+  request. By then a fresh reviewer spends much of its effort on settled points.
+- **When the user asks for it**, in any round.
+
+Write the file in the scratchpad, not in the repository (at most 40 kB):
+
+- what each earlier round found and what was changed for it, one line each;
+- the decisions and limits that the user accepted, and known limits that are left;
+- what no review has seen yet, such as the fixes from the last round.
+
+Write facts only. Do not argue that the code is right, do not ask the reviewer to skip
+an area, and do not call something accepted that the user did not accept. No customer
+data, secrets or personal details: the file goes to Codex. The tool itself tells the
+reviewer to check the claims and still review everything.
 
 ## Step 3 — handle the feedback
 
@@ -100,9 +118,8 @@ yourself against the list, and say that you did.
 This step is for code reviews (`uncommitted` and `base`). A plan review runs once.
 
 After you fixed something, run the review again on the new state. On a feature
-branch, commit the fixes first. Each run is context free like the first one: the tool
-sends the same request, and the reviewer is not told that there was an earlier review
-or what it found.
+branch, commit the fixes first. Rounds 2 and 3 are context free like the first one.
+From round 4, give the reviewer the context of Step 2, and update the file each round.
 
 Stop when a review is clean. A review is also clean when every item in it is one of
 these:
@@ -111,11 +128,10 @@ these:
 - about a tradeoff or decision that is already made, by the user or with the user.
 - a trivial bug where the fix is close to zero-risk (no need to re-review these)
 
-Flags do not count against a clean review, and they never cause another round. Each
-round is context free, so the same flags come back; keep one combined list over all
-rounds.
+Flags do not count against a clean review, and they never cause another round. The
+same flags come back in later rounds; keep one combined list over all rounds.
 
-Run at most 5 reviews. If the fifth is still not clean, stop. Tell the user what is
+Run at most 5 reviews, or the number the user gives. If the last one is still not clean, stop. Tell the user what is
 still open and what kept coming back, and decide together what to do.
 
 Questions and tradeoffs for the user (Step 3) pause the loop. Continue after the
@@ -128,7 +144,7 @@ each with the file. Do not tell the user the work is ready, done or safe to ship
 message that does not show the flags; when the flags come before the "ready" message,
 repeat them there.
 
-Then tell the user briefly: how many reviews ran, what the reviewer found, what you
+Then tell the user briefly: how many reviews ran (and which had context), what the reviewer found, what you
 changed, what you did not change and why. For a plan, update the plan file before you
 show it, and add the flags to its open points.
 
